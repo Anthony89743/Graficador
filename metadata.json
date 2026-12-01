@@ -1,0 +1,6 @@
+{
+  "name": "Graficador",
+  "description": "Aplicación web responsive en un solo archivo HTML para crear, personalizar y exportar gráficas interactivas con Chart.js.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

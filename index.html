@@ -1,0 +1,758 @@
+<!--
+  GRAFICADOR — Generador de Gráficas Interactivo (Archivo Único)
+  CÓMO USAR:
+  1. Guarda este código como `index.html` y ábrelo con doble clic en cualquier navegador.
+  2. Para publicarlo en GitHub Pages: súbelo a un repositorio y activa
+     Settings > Pages > Deploy from a branch (main / root).
+-->
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Graficador — Crea y exporta gráficas al instante</title>
+    <meta name="description" content="Aplicación web responsive para crear gráficas de barras, líneas, pastel, dona, área y radar desde CSV o tabla editable y exportarlas en PNG." />
+    <meta property="og:title" content="Graficador — Crea y exporta gráficas al instante" />
+    <meta property="og:description" content="Pega datos CSV o edita una tabla, personaliza tu gráfica y expórtala en PNG." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+            },
+          },
+        },
+      };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('graficador_theme');
+          var d = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (t === 'dark' || (!t && d)) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      :root { --ease: cubic-bezier(0.16, 1, 0.3, 1); }
+      html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+      body { font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; overflow-x: hidden; }
+      .tabular-nums { font-variant-numeric: tabular-nums; }
+      .workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+      @media (min-width: 900px) {
+        .workspace-grid { grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+      }
+      .chart-stage { position: relative; width: 100%; max-width: 100%; aspect-ratio: 4 / 3; min-height: 260px; max-height: 520px; }
+      @media (min-width: 640px) { .chart-stage { aspect-ratio: 16 / 11; min-height: 340px; } }
+      @media (min-width: 900px) { .chart-stage { aspect-ratio: 16 / 10; min-height: 400px; } }
+      button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+      .dark button:focus-visible, .dark input:focus-visible, .dark textarea:focus-visible { outline-color: #818cf8; }
+      .smooth-control { transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), transform 150ms var(--ease); }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
+    <!-- Barra superior -->
+    <header class="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6 lg:px-8">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm" aria-hidden="true">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="13" y="6" width="3" height="11" rx="1"/><rect x="19" y="13" width="2" height="4" rx="0.5"/></svg>
+          </span>
+          <h1 class="truncate text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">Graficador</h1>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-theme-toggle" type="button" class="smooth-control inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-[0.98]" aria-label="Cambiar entre modo claro y oscuro" aria-pressed="false">
+            <svg id="icon-sun" class="hidden h-5 w-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg id="icon-moon" class="h-5 w-5 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span id="theme-label" class="hidden sm:inline whitespace-nowrap">Oscuro</span>
+          </button>
+          <button id="btn-download-top" type="button" class="smooth-control inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 sm:px-4 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-[0.98] whitespace-nowrap">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <span class="hidden min-[380px]:inline">Exportar PNG</span>
+            <span class="min-[380px]:hidden">PNG</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+      <div class="workspace-grid">
+        <!-- CONTROLES -->
+        <section aria-label="Panel de configuración y datos" class="flex flex-col gap-5 min-w-0">
+          <!-- Tarjeta de Datos -->
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-slate-900 dark:text-white">Datos de entrada</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Pega formato CSV o edita cada fila directamente</p>
+              </div>
+              <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1" role="tablist" aria-label="Modo de entrada de datos">
+                <button id="tab-csv" type="button" role="tab" aria-selected="true" aria-controls="panel-csv" class="smooth-control min-h-[36px] rounded-lg px-3 text-xs sm:text-sm font-medium whitespace-nowrap">Texto CSV</button>
+                <button id="tab-table" type="button" role="tab" aria-selected="false" aria-controls="panel-table" class="smooth-control min-h-[36px] rounded-lg px-3 text-xs sm:text-sm font-medium whitespace-nowrap">Tabla</button>
+              </div>
+            </div>
+
+            <div id="panel-csv" role="tabpanel" aria-labelledby="tab-csv">
+              <label for="csv-input" class="sr-only">Datos en formato etiqueta coma valor, uno por línea</label>
+              <textarea id="csv-input" rows="6" spellcheck="false" placeholder="Enero,150&#10;Febrero,220&#10;Marzo,185&#10;Abril,310" class="smooth-control w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-3 font-mono text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-950"></textarea>
+              <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Formato: <span class="font-mono">Etiqueta,Valor</span> por línea (admite <span class="font-mono">,</span> <span class="font-mono">;</span> o tabulador).</p>
+            </div>
+
+            <div id="panel-table" role="tabpanel" aria-labelledby="tab-table" class="hidden">
+              <div id="table-rows-container" class="max-h-72 overflow-y-auto pr-1 space-y-2"></div>
+              <button id="btn-add-row" type="button" class="smooth-control mt-3 flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-4 text-sm font-medium text-slate-700 dark:text-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/30 active:scale-[0.99]">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+                <span>Agregar fila</span>
+              </button>
+            </div>
+
+            <div id="error-banner" role="alert" aria-live="polite" class="hidden mt-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-800 dark:text-rose-200">
+              <div class="flex items-start gap-2.5">
+                <svg class="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+                <div id="error-message" class="min-w-0 flex-1 text-xs sm:text-sm leading-relaxed"></div>
+              </div>
+            </div>
+
+            <div class="mt-4 flex flex-wrap items-center gap-2.5">
+              <button id="btn-load-sample" type="button" class="smooth-control inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] whitespace-nowrap">
+                <svg class="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></svg>
+                <span>Cargar ejemplo</span>
+              </button>
+              <button id="btn-clear-data" type="button" class="smooth-control inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 active:scale-[0.98] whitespace-nowrap">
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                <span>Limpiar</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Tarjeta de Personalización -->
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-5">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900 dark:text-white mb-2.5">Tipo de gráfica</h2>
+              <div id="chart-type-group" class="flex flex-wrap gap-2" role="radiogroup" aria-label="Tipo de gráfica">
+                <button type="button" data-chart-type="bar" role="radio" aria-checked="true" class="chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18M8 17V9M13 17V5M18 17v-4"/></svg><span>Barras</span>
+                </button>
+                <button type="button" data-chart-type="line" role="radio" aria-checked="false" class="chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18M7 14l4-4 4 3 5-6"/></svg><span>Líneas</span>
+                </button>
+                <button type="button" data-chart-type="area" role="radio" aria-checked="false" class="chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 18v-4l4-4 4 3 4-5v10H7Z" fill="currentColor" fill-opacity="0.18"/></svg><span>Área</span>
+                </button>
+                <button type="button" data-chart-type="pie" role="radio" aria-checked="false" class="chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg><span>Pastel</span>
+                </button>
+                <button type="button" data-chart-type="doughnut" role="radio" aria-checked="false" class="chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v5M16 12h5"/></svg><span>Dona</span>
+                </button>
+                <button type="button" data-chart-type="radar" role="radio" aria-checked="false" class="chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 2 21 8.5 17.5 19.5 6.5 19.5 3 8.5 12 2"/><polygon points="12 7 16.5 10.5 15 16 9 16 7.5 10.5 12 7"/></svg><span>Radar</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <h2 class="text-base font-semibold text-slate-900 dark:text-white">Paleta de colores</h2>
+                <button id="btn-reroll-random" type="button" class="hidden smooth-control min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40">Mezclar colores</button>
+              </div>
+              <div id="palette-group" class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Paleta de colores">
+                <button type="button" data-palette="corporate" role="radio" aria-checked="true" class="palette-btn smooth-control flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium">
+                  <span class="truncate">Corporativa</span>
+                  <span class="flex -space-x-1 shrink-0" aria-hidden="true"><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#4f46e5"></span><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#0ea5e9"></span><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#10b981"></span></span>
+                </button>
+                <button type="button" data-palette="vibrant" role="radio" aria-checked="false" class="palette-btn smooth-control flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium">
+                  <span class="truncate">Vibrante</span>
+                  <span class="flex -space-x-1 shrink-0" aria-hidden="true"><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#ef4444"></span><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#f59e0b"></span><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#8b5cf6"></span></span>
+                </button>
+                <button type="button" data-palette="pastel" role="radio" aria-checked="false" class="palette-btn smooth-control flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium">
+                  <span class="truncate">Pastel</span>
+                  <span class="flex -space-x-1 shrink-0" aria-hidden="true"><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#93c5fd"></span><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#fda4af"></span><span class="h-3.5 w-3.5 rounded-full ring-1 ring-white dark:ring-slate-900" style="background:#86efac"></span></span>
+                </button>
+                <button type="button" data-palette="random" role="radio" aria-checked="false" class="palette-btn smooth-control flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium">
+                  <span class="truncate">Aleatoria</span>
+                  <svg class="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" x2="21" y1="20" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" x2="21" y1="15" y2="21"/><line x1="4" x2="9" y1="4" y2="9"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+              <div>
+                <label for="chart-title-input" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">Título de la gráfica</label>
+                <input id="chart-title-input" type="text" maxlength="90" placeholder="Ej: Ventas del primer semestre" class="smooth-control min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 px-3.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-950" />
+              </div>
+              <div class="space-y-2.5">
+                <button id="toggle-legend" type="button" role="switch" aria-checked="true" class="smooth-control flex w-full min-h-[44px] items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2 text-left hover:bg-slate-100/80 dark:hover:bg-slate-800">
+                  <span class="text-sm font-medium text-slate-800 dark:text-slate-200">Mostrar leyenda</span>
+                  <span class="switch-track relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-indigo-600 transition-colors" aria-hidden="true"><span class="switch-thumb inline-block h-4 w-4 translate-x-6 rounded-full bg-white shadow transition-transform"></span></span>
+                </button>
+                <button id="toggle-values" type="button" role="switch" aria-checked="false" class="smooth-control flex w-full min-h-[44px] items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2 text-left hover:bg-slate-100/80 dark:hover:bg-slate-800">
+                  <span class="text-sm font-medium text-slate-800 dark:text-slate-200">Mostrar valores en la gráfica</span>
+                  <span class="switch-track relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-slate-300 dark:bg-slate-600 transition-colors" aria-hidden="true"><span class="switch-thumb inline-block h-4 w-4 translate-x-1 rounded-full bg-white shadow transition-transform"></span></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- GRÁFICA Y EXPORTACIÓN -->
+        <section aria-label="Vista previa de la gráfica" class="min-w-0 lg:sticky lg:top-20">
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-semibold text-slate-900 dark:text-white">Vista previa</h2>
+                <p id="chart-summary" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 tabular-nums">0 elementos</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-copy-data" type="button" class="smooth-control inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                  <span id="copy-btn-text">Copiar datos</span>
+                </button>
+                <button id="btn-download-png" type="button" class="smooth-control inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-[0.98] whitespace-nowrap">
+                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                  <span>Descargar PNG</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="relative rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 sm:p-5">
+              <div id="chart-stage" class="chart-stage">
+                <canvas id="main-chart" role="img" aria-label="Gráfica generada a partir de tus datos"></canvas>
+              </div>
+              <div id="empty-state" class="hidden flex-col items-center justify-center text-center py-12 px-4 min-h-[280px] sm:min-h-[360px]">
+                <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400" aria-hidden="true">
+                  <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                </div>
+                <h3 class="text-base font-semibold text-slate-900 dark:text-white">Sin datos para graficar</h3>
+                <p class="mt-1.5 max-w-sm text-sm text-slate-500 dark:text-slate-400 leading-relaxed">Escribe pares <span class="font-mono">Etiqueta,Valor</span> en el panel de texto, agrega filas en la tabla o carga un ejemplo.</p>
+                <button id="btn-empty-sample" type="button" class="smooth-control mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 active:scale-[0.98]">Cargar datos de ejemplo</button>
+              </div>
+            </div>
+
+            <dl id="stats-strip" class="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 dark:border-slate-800 pt-4 text-left">
+              <div><dt class="text-xs text-slate-500 dark:text-slate-400">Suma total</dt><dd id="stat-sum" class="mt-0.5 text-sm sm:text-base font-semibold text-slate-900 dark:text-white tabular-nums">—</dd></div>
+              <div><dt class="text-xs text-slate-500 dark:text-slate-400">Promedio</dt><dd id="stat-avg" class="mt-0.5 text-sm sm:text-base font-semibold text-slate-900 dark:text-white tabular-nums">—</dd></div>
+              <div><dt class="text-xs text-slate-500 dark:text-slate-400">Valor máximo</dt><dd id="stat-max" class="mt-0.5 text-sm sm:text-base font-semibold text-slate-900 dark:text-white tabular-nums truncate">—</dd></div>
+            </dl>
+          </div>
+          <div id="feedback-toast" role="status" aria-live="polite" class="hidden mt-3 rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-sm font-medium text-emerald-800 dark:text-emerald-200"></div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+
+        // 1. Constantes y paletas
+        var STORAGE_KEY = 'graficador_state_v1';
+        var THEME_KEY = 'graficador_theme';
+        var SAMPLES = [
+          [
+            { label: 'Enero', value: 150 }, { label: 'Febrero', value: 220 },
+            { label: 'Marzo', value: 185 }, { label: 'Abril', value: 310 },
+            { label: 'Mayo', value: 275 }, { label: 'Junio', value: 360 }
+          ],
+          [
+            { label: 'Producto A', value: 42 }, { label: 'Producto B', value: 28 },
+            { label: 'Producto C', value: 19 }, { label: 'Producto D', value: 11 }
+          ],
+          [
+            { label: 'Velocidad', value: 88 }, { label: 'Calidad', value: 94 },
+            { label: 'Soporte', value: 79 }, { label: 'Precio', value: 84 }, { label: 'Diseño', value: 91 }
+          ]
+        ];
+        var PALETTES = {
+          corporate: ['#4f46e5', '#0ea5e9', '#10b981', '#6366f1', '#14b8a6', '#3b82f6', '#0284c7', '#059669'],
+          vibrant: ['#ef4444', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16', '#f97316', '#6366f1'],
+          pastel: ['#93c5fd', '#fda4af', '#86efac', '#fde047', '#c4b5fd', '#fdba74', '#67e8f9', '#f9a8d4']
+        };
+
+        // 2. Estado de la aplicación
+        var state = {
+          inputMode: 'csv',
+          chartType: 'bar',
+          palette: 'corporate',
+          randomColors: [],
+          title: 'Ventas del primer semestre',
+          showLegend: true,
+          showValues: false,
+          rows: [],
+          csvText: ''
+        };
+        var chartInstance = null, csvTimer = null, titleTimer = null, toastTimer = null, sampleIdx = 0;
+
+        // 3. Referencias DOM
+        var $ = function (id) { return document.getElementById(id); };
+        var dom = {
+          html: document.documentElement,
+          btnTheme: $('btn-theme-toggle'), iconSun: $('icon-sun'), iconMoon: $('icon-moon'), themeLabel: $('theme-label'),
+          tabCsv: $('tab-csv'), tabTable: $('tab-table'), panelCsv: $('panel-csv'), panelTable: $('panel-table'),
+          csvInput: $('csv-input'), tableRows: $('table-rows-container'), btnAddRow: $('btn-add-row'),
+          btnSample: $('btn-load-sample'), btnEmptySample: $('btn-empty-sample'), btnClear: $('btn-clear-data'),
+          errorBanner: $('error-banner'), errorMsg: $('error-message'),
+          typeBtns: document.querySelectorAll('.chart-type-btn'), paletteBtns: document.querySelectorAll('.palette-btn'),
+          btnReroll: $('btn-reroll-random'), titleInput: $('chart-title-input'),
+          toggleLegend: $('toggle-legend'), toggleValues: $('toggle-values'),
+          chartStage: $('chart-stage'), canvas: $('main-chart'), emptyState: $('empty-state'),
+          summary: $('chart-summary'), statSum: $('stat-sum'), statAvg: $('stat-avg'), statMax: $('stat-max'),
+          btnCopy: $('btn-copy-data'), copyText: $('copy-btn-text'),
+          btnPng: $('btn-download-png'), btnPngTop: $('btn-download-top'), toast: $('feedback-toast')
+        };
+
+        // 4. Utilidades de color, formato y almacenamiento
+        function genRandomColors(count) {
+          var list = [], base = Math.floor(Math.random() * 360), n = Math.max(count, 8);
+          for (var i = 0; i < n; i++) {
+            var h = (base + i * (360 / n) + Math.floor(Math.random() * 18)) % 360;
+            list.push('hsl(' + Math.round(h) + ', ' + (68 + Math.floor(Math.random() * 18)) + '%, ' + (50 + Math.floor(Math.random() * 12)) + '%)');
+          }
+          return list;
+        }
+        function withAlpha(color, alpha) {
+          if (color.indexOf('hsl(') === 0) return color.replace('hsl(', 'hsla(').replace(')', ', ' + alpha + ')');
+          var c = color.replace('#', '');
+          if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
+          return 'rgba(' + parseInt(c.slice(0, 2), 16) + ', ' + parseInt(c.slice(2, 4), 16) + ', ' + parseInt(c.slice(4, 6), 16) + ', ' + alpha + ')';
+        }
+        function getColors(count) {
+          if (state.palette === 'random' && state.randomColors.length < count) {
+            state.randomColors = genRandomColors(Math.max(count, 10));
+          }
+          var src = state.palette === 'random' ? state.randomColors : (PALETTES[state.palette] || PALETTES.corporate);
+          var out = [];
+          for (var i = 0; i < count; i++) out.push(src[i % src.length]);
+          return out;
+        }
+        function fmtNum(v) {
+          return Number.isFinite(v) ? new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(v) : '—';
+        }
+        function rowsToCsv(rows) {
+          return rows.map(function (r) { return r.label + ',' + r.value; }).join('\n');
+        }
+        function isDark() { return dom.html.classList.contains('dark'); }
+        function saveState() {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({
+              inputMode: state.inputMode, chartType: state.chartType, palette: state.palette,
+              randomColors: state.randomColors, title: state.title, showLegend: state.showLegend,
+              showValues: state.showValues, csvText: state.csvText
+            }));
+          } catch (e) {}
+        }
+        function loadState() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return false;
+            var p = JSON.parse(raw);
+            if (!p || typeof p !== 'object') return false;
+            if (p.inputMode === 'csv' || p.inputMode === 'table') state.inputMode = p.inputMode;
+            if (['bar', 'line', 'area', 'pie', 'doughnut', 'radar'].indexOf(p.chartType) !== -1) state.chartType = p.chartType;
+            if (['corporate', 'vibrant', 'pastel', 'random'].indexOf(p.palette) !== -1) state.palette = p.palette;
+            if (Array.isArray(p.randomColors)) state.randomColors = p.randomColors;
+            if (typeof p.title === 'string') state.title = p.title;
+            if (typeof p.showLegend === 'boolean') state.showLegend = p.showLegend;
+            if (typeof p.showValues === 'boolean') state.showValues = p.showValues;
+            if (typeof p.csvText === 'string') { state.csvText = p.csvText; return true; }
+          } catch (e) {}
+          return false;
+        }
+        function showToast(msg) {
+          dom.toast.textContent = msg;
+          dom.toast.classList.remove('hidden');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { dom.toast.classList.add('hidden'); }, 2800);
+        }
+
+        // 5. Parseo y validación de CSV
+        function parseCsv(text) {
+          var lines = text.split(/\r?\n/), rows = [], errors = [];
+          for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (!line) continue;
+            var sep = line.indexOf('\t') !== -1 ? '\t' : (line.indexOf(';') !== -1 && line.indexOf(',') === -1 ? ';' : ',');
+            var parts = line.split(sep);
+            if (parts.length < 2) {
+              errors.push('Línea ' + (i + 1) + ': falta el separador "," entre etiqueta y valor.');
+              continue;
+            }
+            var rawVal = parts[parts.length - 1].trim().replace(/^["']|["']$/g, '');
+            var label = parts.slice(0, -1).join(sep).trim().replace(/^["']|["']$/g, '');
+            if (i === 0 && rows.length === 0 && isNaN(Number(rawVal)) && /^(valor|value|cantidad|monto|total|y)$/i.test(rawVal)) continue;
+            if (!label) { errors.push('Línea ' + (i + 1) + ': la etiqueta no puede estar vacía.'); continue; }
+            var norm = sep === ';' ? rawVal.replace(',', '.') : rawVal;
+            var num = Number(norm);
+            if (norm === '' || !Number.isFinite(num)) {
+              errors.push('Línea ' + (i + 1) + ' ("' + label + '"): "' + rawVal + '" no es un número válido.');
+              continue;
+            }
+            rows.push({ label: label, value: num });
+          }
+          return { rows: rows, errors: errors };
+        }
+        function showErrors(errors) {
+          if (!errors || !errors.length) {
+            dom.errorBanner.classList.add('hidden');
+            dom.errorMsg.textContent = '';
+            return;
+          }
+          var extra = errors.length > 3 ? ' (y ' + (errors.length - 3) + ' más)' : '';
+          dom.errorMsg.textContent = errors.slice(0, 3).join(' ') + extra;
+          dom.errorBanner.classList.remove('hidden');
+        }
+
+        // 6. Sincronización de interfaz y tabla editable
+        function syncThemeUI() {
+          var dark = isDark();
+          dom.btnTheme.setAttribute('aria-pressed', String(dark));
+          dom.iconSun.classList.toggle('hidden', !dark);
+          dom.iconMoon.classList.toggle('hidden', dark);
+          dom.themeLabel.textContent = dark ? 'Claro' : 'Oscuro';
+        }
+        function syncModeTabs() {
+          var isCsv = state.inputMode === 'csv';
+          dom.tabCsv.setAttribute('aria-selected', String(isCsv));
+          dom.tabTable.setAttribute('aria-selected', String(!isCsv));
+          dom.panelCsv.classList.toggle('hidden', !isCsv);
+          dom.panelTable.classList.toggle('hidden', isCsv);
+          var activeCls = 'smooth-control min-h-[36px] rounded-lg px-3 text-xs sm:text-sm font-medium whitespace-nowrap bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm';
+          var idleCls = 'smooth-control min-h-[36px] rounded-lg px-3 text-xs sm:text-sm font-medium whitespace-nowrap text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
+          dom.tabCsv.className = isCsv ? activeCls : idleCls;
+          dom.tabTable.className = isCsv ? idleCls : activeCls;
+        }
+        function syncTypeBtns() {
+          dom.typeBtns.forEach(function (b) {
+            var on = b.getAttribute('data-chart-type') === state.chartType;
+            b.setAttribute('aria-checked', String(on));
+            b.className = 'chart-type-btn smooth-control inline-flex min-h-[44px] flex-1 basis-[calc(50%-0.25rem)] sm:basis-[calc(33.333%-0.35rem)] items-center justify-center gap-2 rounded-xl border px-3 text-sm whitespace-nowrap ' +
+              (on ? 'font-semibold border-indigo-600 bg-indigo-600 text-white shadow-sm dark:border-indigo-500' : 'font-medium border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700');
+          });
+        }
+        function syncPaletteBtns() {
+          dom.paletteBtns.forEach(function (b) {
+            var on = b.getAttribute('data-palette') === state.palette;
+            b.setAttribute('aria-checked', String(on));
+            b.className = 'palette-btn smooth-control flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm ' +
+              (on ? 'font-semibold border-indigo-600 bg-indigo-50/70 text-indigo-950 dark:border-indigo-500 dark:bg-indigo-950/50 dark:text-indigo-100' : 'font-medium border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700');
+          });
+          dom.btnReroll.classList.toggle('hidden', state.palette !== 'random');
+        }
+        function syncSwitch(btn, on) {
+          btn.setAttribute('aria-checked', String(on));
+          var tr = btn.querySelector('.switch-track'), th = btn.querySelector('.switch-thumb');
+          tr.classList.toggle('bg-indigo-600', on);
+          tr.classList.toggle('bg-slate-300', !on);
+          tr.classList.toggle('dark:bg-slate-600', !on);
+          th.classList.toggle('translate-x-6', on);
+          th.classList.toggle('translate-x-1', !on);
+        }
+        function updateStats(rows) {
+          dom.summary.textContent = rows.length + (rows.length === 1 ? ' elemento' : ' elementos');
+          if (!rows.length) {
+            dom.statSum.textContent = dom.statAvg.textContent = dom.statMax.textContent = '—';
+            return;
+          }
+          var sum = 0, max = rows[0];
+          for (var i = 0; i < rows.length; i++) {
+            sum += rows[i].value;
+            if (rows[i].value > max.value) max = rows[i];
+          }
+          dom.statSum.textContent = fmtNum(sum);
+          dom.statAvg.textContent = fmtNum(sum / rows.length);
+          dom.statMax.textContent = fmtNum(max.value) + ' (' + max.label + ')';
+        }
+        function renderTable() {
+          dom.tableRows.innerHTML = '';
+          if (!state.rows.length) {
+            var note = document.createElement('p');
+            note.className = 'py-4 text-center text-sm text-slate-500 dark:text-slate-400';
+            note.textContent = 'No hay filas aún. Pulsa "Agregar fila" para empezar.';
+            dom.tableRows.appendChild(note);
+            return;
+          }
+          state.rows.forEach(function (row, idx) {
+            var wrap = document.createElement('div');
+            wrap.className = 'flex items-center gap-2';
+            var lIn = document.createElement('input');
+            lIn.type = 'text'; lIn.value = row.label; lIn.placeholder = 'Etiqueta';
+            lIn.setAttribute('aria-label', 'Etiqueta fila ' + (idx + 1));
+            lIn.className = 'smooth-control min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 px-3 text-base sm:text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-950';
+            var vIn = document.createElement('input');
+            vIn.type = 'number'; vIn.step = 'any'; vIn.value = String(row.value); vIn.placeholder = '0';
+            vIn.setAttribute('aria-label', 'Valor fila ' + (idx + 1));
+            vIn.className = 'smooth-control min-h-[44px] w-20 sm:w-28 shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 px-2.5 sm:px-3 font-mono text-base sm:text-sm text-right text-slate-900 dark:text-slate-100 tabular-nums focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-950';
+            var del = document.createElement('button');
+            del.type = 'button'; del.setAttribute('aria-label', 'Eliminar fila ' + (idx + 1));
+            del.className = 'smooth-control inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400';
+            del.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>';
+            lIn.addEventListener('input', function (e) { state.rows[idx].label = e.target.value; syncFromTable(); });
+            vIn.addEventListener('input', function (e) {
+              var n = Number(e.target.value);
+              if (e.target.value.trim() === '' || !Number.isFinite(n)) {
+                vIn.classList.add('border-rose-500');
+                showErrors(['Fila ' + (idx + 1) + ': ingresa un número válido.']);
+                return;
+              }
+              vIn.classList.remove('border-rose-500');
+              state.rows[idx].value = n;
+              syncFromTable();
+            });
+            del.addEventListener('click', function () { state.rows.splice(idx, 1); renderTable(); syncFromTable(); });
+            wrap.appendChild(lIn); wrap.appendChild(vIn); wrap.appendChild(del);
+            dom.tableRows.appendChild(wrap);
+          });
+        }
+        function syncFromTable() {
+          var valid = state.rows.filter(function (r) { return r.label.trim() !== '' && Number.isFinite(r.value); });
+          showErrors(state.rows.some(function (r) { return r.label.trim() === ''; }) ? ['Algunas filas tienen la etiqueta vacía.'] : []);
+          state.csvText = rowsToCsv(state.rows);
+          dom.csvInput.value = state.csvText;
+          updateStats(valid); renderChart(valid); saveState();
+        }
+
+        // 7. Plugin de etiquetas de valor y renderizado Chart.js
+        var valueLabelsPlugin = {
+          id: 'graficadorValueLabels',
+          afterDatasetsDraw: function (chart) {
+            if (!state.showValues) return;
+            var ctx = chart.ctx, dark = isDark(), type = chart.config.type;
+            var isCirc = type === 'pie' || type === 'doughnut', isRad = type === 'radar';
+            var cx = (chart.chartArea.left + chart.chartArea.right) / 2;
+            var cy = (chart.chartArea.top + chart.chartArea.bottom) / 2;
+            ctx.save();
+            ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            chart.data.datasets.forEach(function (ds, di) {
+              var meta = chart.getDatasetMeta(di);
+              if (meta.hidden) return;
+              meta.data.forEach(function (el, idx) {
+                var val = ds.data[idx];
+                if (val == null) return;
+                var txt = fmtNum(Number(val)), pos = el.tooltipPosition();
+                if (isCirc) {
+                  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(15,23,42,0.45)'; ctx.lineWidth = 3;
+                  ctx.strokeText(txt, pos.x, pos.y); ctx.fillText(txt, pos.x, pos.y);
+                } else if (isRad) {
+                  var dx = pos.x - cx, dy = pos.y - cy, dist = Math.hypot(dx, dy) || 1;
+                  ctx.fillStyle = dark ? '#e2e8f0' : '#1e293b';
+                  ctx.fillText(txt, pos.x + (dx / dist) * 14, pos.y + (dy / dist) * 14);
+                } else {
+                  ctx.fillStyle = dark ? '#e2e8f0' : '#1e293b';
+                  ctx.fillText(txt, pos.x, Math.max(14, pos.y + (type === 'bar' ? -10 : -12)));
+                }
+              });
+            });
+            ctx.restore();
+          }
+        };
+
+        function renderChart(rows) {
+          var list = rows || state.rows;
+          if (!list || !list.length) {
+            if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+            dom.chartStage.classList.add('hidden');
+            dom.emptyState.classList.remove('hidden'); dom.emptyState.classList.add('flex');
+            return;
+          }
+          dom.emptyState.classList.add('hidden'); dom.emptyState.classList.remove('flex');
+          dom.chartStage.classList.remove('hidden');
+
+          var labels = list.map(function (r) { return r.label; });
+          var values = list.map(function (r) { return r.value; });
+          var colors = getColors(list.length), dark = isDark();
+          var textCol = dark ? '#cbd5e1' : '#334155', titleCol = dark ? '#f8fafc' : '#0f172a';
+          var gridCol = dark ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.08)';
+          var cardBg = dark ? '#0f172a' : '#ffffff';
+          var type = state.chartType === 'area' ? 'line' : state.chartType;
+          var isCirc = type === 'pie' || type === 'doughnut', isRad = type === 'radar';
+
+          var ds;
+          if (type === 'line') {
+            ds = {
+              label: state.title.trim() || 'Valores', data: values, borderColor: colors[0],
+              backgroundColor: withAlpha(colors[0], state.chartType === 'area' ? (dark ? 0.28 : 0.2) : 0.12),
+              fill: state.chartType === 'area', tension: 0.32, borderWidth: 2.5,
+              pointBackgroundColor: colors, pointBorderColor: cardBg, pointBorderWidth: 2, pointRadius: 5, pointHoverRadius: 7
+            };
+          } else if (isRad) {
+            ds = {
+              label: state.title.trim() || 'Valores', data: values, borderColor: colors[0],
+              backgroundColor: withAlpha(colors[0], dark ? 0.28 : 0.2), borderWidth: 2.5,
+              pointBackgroundColor: colors, pointBorderColor: cardBg, pointBorderWidth: 1.5, pointRadius: 4
+            };
+          } else if (isCirc) {
+            ds = { label: state.title.trim() || 'Valores', data: values, backgroundColor: colors, borderColor: cardBg, borderWidth: 2, hoverOffset: 8 };
+          } else {
+            ds = {
+              label: state.title.trim() || 'Valores', data: values,
+              backgroundColor: colors.map(function (c) { return withAlpha(c, 0.88); }),
+              borderColor: colors, borderWidth: 1.5, borderRadius: 8, borderSkipped: false
+            };
+          }
+
+          var scales = {};
+          if (!isCirc && !isRad) {
+            scales = {
+              x: { ticks: { color: textCol, font: { family: '"Plus Jakarta Sans", sans-serif', size: 12 } }, grid: { display: false } },
+              y: { beginAtZero: true, grace: state.showValues ? '12%' : '5%', ticks: { color: textCol, font: { family: '"JetBrains Mono", monospace', size: 11 } }, grid: { color: gridCol } }
+            };
+          } else if (isRad) {
+            scales = {
+              r: {
+                beginAtZero: true, angleLines: { color: gridCol }, grid: { color: gridCol },
+                pointLabels: { color: textCol, font: { family: '"Plus Jakarta Sans", sans-serif', size: 12 } },
+                ticks: { color: textCol, backdropColor: 'transparent', font: { family: '"JetBrains Mono", monospace', size: 10 } }
+              }
+            };
+          }
+
+          if (chartInstance) chartInstance.destroy();
+          chartInstance = new Chart(dom.canvas.getContext('2d'), {
+            type: type,
+            data: { labels: labels, datasets: [ds] },
+            options: {
+              responsive: true, maintainAspectRatio: false, animation: { duration: 260 },
+              layout: { padding: { top: state.showValues && !isCirc ? 20 : 8, right: 8, left: 4, bottom: 4 } },
+              plugins: {
+                title: { display: Boolean(state.title.trim()), text: state.title.trim(), color: titleCol, font: { family: '"Plus Jakarta Sans", sans-serif', size: 16, weight: '600' }, padding: { top: 4, bottom: 16 } },
+                legend: { display: state.showLegend, position: isCirc ? 'bottom' : 'top', labels: { color: textCol, usePointStyle: true, padding: 16, font: { family: '"Plus Jakarta Sans", sans-serif', size: 12 } } },
+                tooltip: { backgroundColor: dark ? '#1e293b' : '#0f172a', titleColor: '#f8fafc', bodyColor: '#e2e8f0', padding: 10, cornerRadius: 10 }
+              },
+              scales: scales
+            },
+            plugins: [valueLabelsPlugin]
+          });
+        }
+
+        // 8. Acciones principales y eventos
+        function processCsv() {
+          state.csvText = dom.csvInput.value;
+          var parsed = parseCsv(state.csvText);
+          showErrors(parsed.errors);
+          state.rows = parsed.rows;
+          renderTable(); updateStats(state.rows); renderChart(state.rows); saveState();
+        }
+        function loadSample() {
+          state.rows = SAMPLES[sampleIdx++ % SAMPLES.length].map(function (x) { return { label: x.label, value: x.value }; });
+          state.csvText = rowsToCsv(state.rows);
+          dom.csvInput.value = state.csvText;
+          if (!state.title.trim()) { state.title = 'Ventas del primer semestre'; dom.titleInput.value = state.title; }
+          showErrors([]); renderTable(); updateStats(state.rows); renderChart(state.rows); saveState();
+          showToast('Datos de ejemplo cargados.');
+        }
+        function clearAll() {
+          state.rows = []; state.csvText = ''; dom.csvInput.value = '';
+          showErrors([]); renderTable(); updateStats([]); renderChart([]); saveState();
+          showToast('Datos limpiados.');
+        }
+        function exportPng() {
+          if (!chartInstance || !state.rows.length) { showErrors(['Agrega datos válidos antes de descargar la gráfica como PNG.']); return; }
+          var out = document.createElement('canvas');
+          out.width = dom.canvas.width; out.height = dom.canvas.height;
+          var ctx = out.getContext('2d');
+          ctx.fillStyle = isDark() ? '#0f172a' : '#ffffff';
+          ctx.fillRect(0, 0, out.width, out.height);
+          ctx.drawImage(dom.canvas, 0, 0);
+          var slug = (state.title || 'grafica').toLowerCase().replace(/[^a-z0-9áéíóúñü]+/gi, '-').replace(/^-+|-+$/g, '');
+          var a = document.createElement('a');
+          a.download = (slug || 'grafica') + '.png';
+          a.href = out.toDataURL('image/png', 1.0);
+          a.click();
+          showToast('Imagen descargada como "' + a.download + '".');
+        }
+        function copyCsv() {
+          var txt = state.rows.length ? rowsToCsv(state.rows) : dom.csvInput.value;
+          if (!txt.trim()) { showErrors(['No hay datos para copiar al portapapeles.']); return; }
+          var done = function () {
+            dom.copyText.textContent = '¡Copiado!';
+            showToast('Datos CSV copiados al portapapeles.');
+            setTimeout(function () { dom.copyText.textContent = 'Copiar datos'; }, 1800);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(done).catch(fallback);
+          } else { fallback(); }
+          function fallback() {
+            var ta = document.createElement('textarea');
+            ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); done(); } catch (e) { showErrors(['No se pudo acceder al portapapeles.']); }
+            document.body.removeChild(ta);
+          }
+        }
+
+        dom.btnTheme.addEventListener('click', function () {
+          var next = !isDark();
+          dom.html.classList.toggle('dark', next);
+          try { localStorage.setItem(THEME_KEY, next ? 'dark' : 'light'); } catch (e) {}
+          syncThemeUI(); renderChart();
+        });
+        if (window.matchMedia) {
+          var mq = window.matchMedia('(prefers-color-scheme: dark)');
+          if (mq.addEventListener) {
+            mq.addEventListener('change', function (e) {
+              try { if (localStorage.getItem(THEME_KEY)) return; } catch (err) {}
+              dom.html.classList.toggle('dark', e.matches); syncThemeUI(); renderChart();
+            });
+          }
+        }
+        dom.tabCsv.addEventListener('click', function () { state.inputMode = 'csv'; syncModeTabs(); saveState(); });
+        dom.tabTable.addEventListener('click', function () { state.inputMode = 'table'; renderTable(); syncModeTabs(); saveState(); });
+        dom.csvInput.addEventListener('input', function () { clearTimeout(csvTimer); csvTimer = setTimeout(processCsv, 300); });
+        dom.btnAddRow.addEventListener('click', function () {
+          state.rows.push({ label: 'Elemento ' + (state.rows.length + 1), value: Math.floor(Math.random() * 90) + 10 });
+          renderTable(); syncFromTable();
+        });
+        dom.btnSample.addEventListener('click', loadSample);
+        dom.btnEmptySample.addEventListener('click', loadSample);
+        dom.btnClear.addEventListener('click', clearAll);
+        dom.typeBtns.forEach(function (b) {
+          b.addEventListener('click', function () { state.chartType = b.getAttribute('data-chart-type'); syncTypeBtns(); renderChart(); saveState(); });
+        });
+        dom.paletteBtns.forEach(function (b) {
+          b.addEventListener('click', function () {
+            state.palette = b.getAttribute('data-palette');
+            if (state.palette === 'random') state.randomColors = genRandomColors(Math.max(state.rows.length, 8));
+            syncPaletteBtns(); renderChart(); saveState();
+          });
+        });
+        dom.btnReroll.addEventListener('click', function () { state.randomColors = genRandomColors(Math.max(state.rows.length, 8)); renderChart(); saveState(); });
+        dom.titleInput.addEventListener('input', function (e) {
+          clearTimeout(titleTimer);
+          var val = e.target.value;
+          titleTimer = setTimeout(function () { state.title = val; renderChart(); saveState(); }, 300);
+        });
+        dom.toggleLegend.addEventListener('click', function () { state.showLegend = !state.showLegend; syncSwitch(dom.toggleLegend, state.showLegend); renderChart(); saveState(); });
+        dom.toggleValues.addEventListener('click', function () { state.showValues = !state.showValues; syncSwitch(dom.toggleValues, state.showValues); renderChart(); saveState(); });
+        dom.btnPng.addEventListener('click', exportPng);
+        dom.btnPngTop.addEventListener('click', exportPng);
+        dom.btnCopy.addEventListener('click', copyCsv);
+        window.addEventListener('orientationchange', function () { setTimeout(function () { if (chartInstance) chartInstance.resize(); }, 180); });
+
+        // 9. Inicialización
+        if (!loadState()) {
+          state.rows = SAMPLES[0].map(function (x) { return { label: x.label, value: x.value }; });
+          state.csvText = rowsToCsv(state.rows);
+        }
+        dom.csvInput.value = state.csvText;
+        dom.titleInput.value = state.title;
+        syncThemeUI(); syncModeTabs(); syncTypeBtns(); syncPaletteBtns();
+        syncSwitch(dom.toggleLegend, state.showLegend);
+        syncSwitch(dom.toggleValues, state.showValues);
+        processCsv();
+      })();
+    </script>
+  </body>
+</html>

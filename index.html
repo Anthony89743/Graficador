@@ -1127,7 +1127,26 @@
           }
         };
 
-        // 10. Renderizado Chart.js
+        // 10. Renderizado Chart.js y métricas responsivas
+        function getLegendMetrics() {
+          var isMobile = window.innerWidth < 640;
+          var baseFont = isMobile ? 14 : 16;
+          var extraScale = Math.max(0, state.chartHeight - 360) / 240;
+          var fontSize = Math.round(baseFont + extraScale * 4);
+          var legPos = state.legendPosition === 'hidden' ? 'bottom' : state.legendPosition;
+          var isSide = legPos === 'left' || legPos === 'right';
+          var padding = Math.round(fontSize * (isSide ? 0.72 : 0.95));
+          var boxSize = Math.round(fontSize * 0.78);
+          return { fontSize: fontSize, padding: padding, boxSize: boxSize, isMobile: isMobile, legPos: legPos, isSide: isSide };
+        }
+        function getTitleMetrics() {
+          var isMobile = window.innerWidth < 640;
+          var baseFont = isMobile ? 15 : 17;
+          var extraScale = Math.max(0, state.chartHeight - 360) / 240;
+          var fontSize = Math.round(baseFont + extraScale * 3);
+          return { fontSize: fontSize, bottomPad: isMobile ? 10 : 14 };
+        }
+
         function renderChart(rows) {
           var list = rows || state.rows;
           if (!list || !list.length) {
@@ -1189,13 +1208,9 @@
             };
           }
 
-          var isMobile = window.innerWidth < 640;
           var legDisplay = state.showLegend && state.legendPosition !== 'hidden';
-          var legPos = state.legendPosition === 'hidden' ? 'bottom' : state.legendPosition;
-          var isSideLegend = legPos === 'left' || legPos === 'right';
-          var legFontSize = isMobile ? (isSideLegend ? 10 : 11) : (isSideLegend ? 11.5 : 12);
-          var legPadding = isMobile ? (isSideLegend ? 7 : 10) : (isSideLegend ? 11 : 14);
-          var legBoxSize = isMobile ? (isSideLegend ? 8 : 9) : 11;
+          var lm = getLegendMetrics();
+          var tm = getTitleMetrics();
           var hScale = Math.max(0.85, Math.min(1.28, state.chartHeight / 400));
 
           if (chartInstance) chartInstance.destroy();
@@ -1203,21 +1218,24 @@
             type: type,
             data: { labels: labels, datasets: [ds] },
             options: {
-              responsive: true, maintainAspectRatio: false, animation: { duration: 240 },
-              layout: { padding: { top: isCirc ? 10 : Math.round(34 * Math.min(1.22, hScale)), right: isMobile ? 6 : 12, left: isMobile ? 4 : 6, bottom: 6 } },
+              responsive: true,
+              maintainAspectRatio: false,
+              devicePixelRatio: Math.max(2, window.devicePixelRatio || 1),
+              animation: { duration: 240 },
+              layout: { padding: { top: isCirc ? 10 : Math.round(34 * Math.min(1.22, hScale)), right: lm.isMobile ? 6 : 12, left: lm.isMobile ? 4 : 6, bottom: 6 } },
               plugins: {
-                title: { display: Boolean(state.title.trim()), text: state.title.trim(), color: titleCol, font: { family: '"Plus Jakarta Sans", sans-serif', size: isMobile ? 14.5 : 16, weight: '600' }, padding: { top: 4, bottom: isMobile ? 10 : 14 } },
+                title: { display: Boolean(state.title.trim()), text: state.title.trim(), color: titleCol, font: { family: '"Plus Jakarta Sans", sans-serif', size: tm.fontSize, weight: '600' }, padding: { top: 4, bottom: tm.bottomPad } },
                 legend: {
                   display: legDisplay,
-                  position: legPos,
+                  position: lm.legPos,
                   align: 'center',
                   labels: {
                     color: textCol,
                     usePointStyle: true,
-                    boxWidth: legBoxSize,
-                    boxHeight: legBoxSize,
-                    padding: legPadding,
-                    font: { family: '"Plus Jakarta Sans", sans-serif', size: legFontSize, weight: '500' }
+                    boxWidth: lm.boxSize,
+                    boxHeight: lm.boxSize,
+                    padding: lm.padding,
+                    font: { family: '"Plus Jakarta Sans", sans-serif', size: lm.fontSize, weight: '500' }
                   }
                 },
                 tooltip: {
@@ -1266,23 +1284,291 @@
           showErrors([]); renderTable(); updateStats([]); renderChart([]); saveState();
           showToast('Datos limpiados.');
         }
+
+        function wrapCanvasText(ctx, text, maxWidth) {
+          var words = text.trim().split(/\s+/), lines = [], line = '';
+          for (var i = 0; i < words.length; i++) {
+            var test = line ? (line + ' ' + words[i]) : words[i];
+            if (ctx.measureText(test).width > maxWidth && line) {
+              lines.push(line);
+              line = words[i];
+            } else {
+              line = test;
+            }
+          }
+          if (line) lines.push(line);
+          return lines;
+        }
+        function truncateCanvasText(ctx, text, maxWidth) {
+          if (ctx.measureText(text).width <= maxWidth) return text;
+          var s = text;
+          while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
+          return s + '…';
+        }
+        function getTightBounds(canvas) {
+          var w = canvas.width, h = canvas.height;
+          var data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+          var minX = w, minY = h, maxX = -1, maxY = -1;
+          for (var y = 0; y < h; y++) {
+            var rowOffset = y * w * 4;
+            for (var x = 0; x < w; x++) {
+              if (data[rowOffset + x * 4 + 3] > 4) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          if (maxX < minX || maxY < minY) return { x: 0, y: 0, w: w, h: h };
+          var pad = 4;
+          minX = Math.max(0, minX - pad);
+          minY = Math.max(0, minY - pad);
+          maxX = Math.min(w - 1, maxX + pad);
+          maxY = Math.min(h - 1, maxY + pad);
+          return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+        }
+
         function exportPng() {
           if (!chartInstance || !state.rows.length) { showErrors(['Agrega datos válidos antes de descargar la gráfica como PNG.']); return; }
           syncChartHeightUI();
+
+          var dark = isDark();
+          var bgColor = dark ? '#0f172a' : '#ffffff';
+          var titleColor = dark ? '#f8fafc' : '#0f172a';
+          var legTextColor = dark ? '#cbd5e1' : '#334155';
+          var titleText = state.title.trim();
+          var showLeg = state.showLegend && state.legendPosition !== 'hidden';
+          var legPos = state.legendPosition === 'hidden' ? 'bottom' : state.legendPosition;
+          var legItems = (showLeg && chartInstance.legend && Array.isArray(chartInstance.legend.legendItems))
+            ? chartInstance.legend.legendItems.map(function (it) {
+                return {
+                  text: String(it.text || ''),
+                  fillStyle: it.fillStyle || '#4f46e5',
+                  strokeStyle: it.strokeStyle || it.fillStyle || '#4f46e5',
+                  hidden: Boolean(it.hidden)
+                };
+              })
+            : [];
+
+          // Capturar la gráfica pura con toBase64Image() sin márgenes extra de título/leyenda
+          var prevTitleDisp = chartInstance.options.plugins.title.display;
+          var prevLegDisp = chartInstance.options.plugins.legend.display;
+          chartInstance.options.plugins.title.display = false;
+          chartInstance.options.plugins.legend.display = false;
           chartInstance.resize();
           chartInstance.update('none');
-          var out = document.createElement('canvas');
-          out.width = dom.canvas.width; out.height = dom.canvas.height;
-          var ctx = out.getContext('2d');
-          ctx.fillStyle = isDark() ? '#0f172a' : '#ffffff';
-          ctx.fillRect(0, 0, out.width, out.height);
-          ctx.drawImage(dom.canvas, 0, 0);
-          var slug = (state.title || 'grafica').toLowerCase().replace(/[^a-z0-9áéíóúñü]+/gi, '-').replace(/^-+|-+$/g, '');
-          var a = document.createElement('a');
-          a.download = (slug || 'grafica') + '.png';
-          a.href = out.toDataURL('image/png', 1.0);
-          a.click();
-          showToast('Imagen descargada como "' + a.download + '".');
+          var base64Chart = chartInstance.toBase64Image('image/png', 1.0);
+          chartInstance.options.plugins.title.display = prevTitleDisp;
+          chartInstance.options.plugins.legend.display = prevLegDisp;
+          chartInstance.update('none');
+
+          var chartDpr = chartInstance.currentDevicePixelRatio || Math.max(2, window.devicePixelRatio || 1);
+          var exportDpr = Math.max(2, chartDpr);
+          var lm = getLegendMetrics();
+          var tm = getTitleMetrics();
+
+          var img = new Image();
+          img.onload = function () {
+            // Recorte exacto al contenido dibujado (eliminando bordes vacíos sobrantes)
+            var rawCanvas = document.createElement('canvas');
+            rawCanvas.width = img.width;
+            rawCanvas.height = img.height;
+            rawCanvas.getContext('2d').drawImage(img, 0, 0);
+            var bounds = getTightBounds(rawCanvas);
+
+            var chartCssW = Math.max(120, bounds.w / chartDpr);
+            var chartCssH = Math.max(120, bounds.h / chartDpr);
+
+            var tempCanvas = document.createElement('canvas');
+            var ctx = tempCanvas.getContext('2d');
+            var outerPad = 24;
+
+            // Medir leyenda según posición configurada
+            var legFont = '500 ' + lm.fontSize + 'px "Plus Jakarta Sans", system-ui, sans-serif';
+            var swatchSize = Math.max(10, lm.boxSize);
+            var swatchGap = 8;
+            var itemGapX = 18;
+            var rowGapY = Math.round(lm.fontSize * 0.6);
+            var legLineH = Math.round(lm.fontSize * 1.25);
+
+            var hasLeg = showLeg && legItems.length > 0;
+            var isSideLeg = hasLeg && (legPos === 'left' || legPos === 'right');
+            var sideGap = 22;
+            var bottomGap = 18;
+
+            ctx.font = legFont;
+            var sideColW = 0, sideColH = 0;
+            var bottomRows = [], bottomLegW = 0, bottomLegH = 0;
+
+            if (isSideLeg) {
+              var maxTxtW = 0;
+              legItems.forEach(function (it) {
+                var w = ctx.measureText(it.text).width;
+                if (w > maxTxtW) maxTxtW = w;
+              });
+              maxTxtW = Math.min(220, Math.ceil(maxTxtW));
+              sideColW = swatchSize + swatchGap + maxTxtW + 4;
+              sideColH = legItems.length * legLineH + Math.max(0, legItems.length - 1) * rowGapY;
+            } else if (hasLeg) {
+              var maxBottomW = Math.max(chartCssW, 340);
+              var curRow = [], curW = 0;
+              legItems.forEach(function (it) {
+                var itemW = swatchSize + swatchGap + Math.ceil(ctx.measureText(it.text).width);
+                var needed = curRow.length ? (curW + itemGapX + itemW) : itemW;
+                if (curRow.length && needed > maxBottomW) {
+                  bottomRows.push({ items: curRow, width: curW });
+                  curRow = [{ item: it, width: itemW }];
+                  curW = itemW;
+                } else {
+                  curRow.push({ item: it, width: itemW });
+                  curW = needed;
+                }
+              });
+              if (curRow.length) bottomRows.push({ items: curRow, width: curW });
+              bottomRows.forEach(function (r) { if (r.width > bottomLegW) bottomLegW = r.width; });
+              bottomLegH = bottomRows.length * legLineH + Math.max(0, bottomRows.length - 1) * rowGapY;
+            }
+
+            var bodyW = isSideLeg ? (chartCssW + sideGap + sideColW) : Math.max(chartCssW, bottomLegW);
+            var bodyH = isSideLeg ? Math.max(chartCssH, sideColH) : chartCssH;
+
+            // Medir título con salto de línea si es largo
+            var titleFont = '600 ' + tm.fontSize + 'px "Plus Jakarta Sans", system-ui, sans-serif';
+            var titleLines = [], titleLineH = Math.round(tm.fontSize * 1.3), titleBlockH = 0;
+            if (titleText) {
+              ctx.font = titleFont;
+              var maxTitleW = Math.max(bodyW, 280);
+              titleLines = wrapCanvasText(ctx, titleText, maxTitleW);
+              titleBlockH = titleLines.length * titleLineH + 14;
+            }
+
+            var finalCssW = outerPad * 2 + bodyW;
+            var finalCssH = outerPad * 2 + titleBlockH + bodyH + ((!isSideLeg && hasLeg) ? (bottomGap + bottomLegH) : 0);
+
+            // Dimensionar canvas temporal en alta resolución (HiDPI)
+            tempCanvas.width = Math.round(finalCssW * exportDpr);
+            tempCanvas.height = Math.round(finalCssH * exportDpr);
+            ctx.setTransform(exportDpr, 0, 0, exportDpr, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+
+            // Fondo sólido (no transparente)
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, finalCssW, finalCssH);
+
+            // 1) Dibujar Título
+            var cursorY = outerPad;
+            if (titleLines.length) {
+              ctx.font = titleFont;
+              ctx.fillStyle = titleColor;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'top';
+              titleLines.forEach(function (ln, idx) {
+                ctx.fillText(ln, finalCssW / 2, cursorY + idx * titleLineH);
+              });
+              cursorY += titleBlockH;
+            }
+
+            // 2) Calcular posiciones del gráfico y leyenda lateral
+            var chartX = outerPad + Math.round((bodyW - chartCssW) / 2);
+            var chartY = cursorY + Math.round((bodyH - chartCssH) / 2);
+            var sideLegX = outerPad;
+
+            if (isSideLeg) {
+              if (legPos === 'left') {
+                sideLegX = outerPad;
+                chartX = outerPad + sideColW + sideGap;
+              } else {
+                chartX = outerPad;
+                sideLegX = outerPad + chartCssW + sideGap;
+              }
+            }
+
+            // Dibujar gráfica recortada desde chart.toBase64Image()
+            ctx.drawImage(rawCanvas, bounds.x, bounds.y, bounds.w, bounds.h, chartX, chartY, chartCssW, chartCssH);
+
+            // 3) Dibujar Leyenda si está activa
+            if (hasLeg) {
+              ctx.font = legFont;
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              var rRadius = swatchSize / 2;
+
+              if (isSideLeg) {
+                var sy = cursorY + Math.round((bodyH - sideColH) / 2);
+                var maxTextAllowed = sideColW - swatchSize - swatchGap - 2;
+                legItems.forEach(function (it, idx) {
+                  var cyItem = sy + idx * (legLineH + rowGapY) + legLineH / 2;
+                  ctx.save();
+                  ctx.beginPath();
+                  ctx.arc(sideLegX + rRadius, cyItem, rRadius, 0, Math.PI * 2);
+                  ctx.fillStyle = it.fillStyle;
+                  ctx.fill();
+                  if (it.strokeStyle && it.strokeStyle !== it.fillStyle) {
+                    ctx.lineWidth = 1.25;
+                    ctx.strokeStyle = it.strokeStyle;
+                    ctx.stroke();
+                  }
+                  ctx.fillStyle = legTextColor;
+                  if (it.hidden) ctx.globalAlpha = 0.5;
+                  var lbl = truncateCanvasText(ctx, it.text, maxTextAllowed);
+                  ctx.fillText(lbl, sideLegX + swatchSize + swatchGap, cyItem);
+                  if (it.hidden) {
+                    var lw = ctx.measureText(lbl).width;
+                    ctx.strokeStyle = legTextColor;
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath();
+                    ctx.moveTo(sideLegX + swatchSize + swatchGap, cyItem);
+                    ctx.lineTo(sideLegX + swatchSize + swatchGap + lw, cyItem);
+                    ctx.stroke();
+                  }
+                  ctx.restore();
+                });
+              } else {
+                var by = cursorY + bodyH + bottomGap;
+                bottomRows.forEach(function (rowObj, rIdx) {
+                  var rx = outerPad + Math.round((bodyW - rowObj.width) / 2);
+                  var cyItem = by + rIdx * (legLineH + rowGapY) + legLineH / 2;
+                  rowObj.items.forEach(function (entry) {
+                    var it = entry.item;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(rx + rRadius, cyItem, rRadius, 0, Math.PI * 2);
+                    ctx.fillStyle = it.fillStyle;
+                    ctx.fill();
+                    if (it.strokeStyle && it.strokeStyle !== it.fillStyle) {
+                      ctx.lineWidth = 1.25;
+                      ctx.strokeStyle = it.strokeStyle;
+                      ctx.stroke();
+                    }
+                    ctx.fillStyle = legTextColor;
+                    if (it.hidden) ctx.globalAlpha = 0.5;
+                    ctx.fillText(it.text, rx + swatchSize + swatchGap, cyItem);
+                    if (it.hidden) {
+                      var lw = ctx.measureText(it.text).width;
+                      ctx.strokeStyle = legTextColor;
+                      ctx.lineWidth = 1.2;
+                      ctx.beginPath();
+                      ctx.moveTo(rx + swatchSize + swatchGap, cyItem);
+                      ctx.lineTo(rx + swatchSize + swatchGap + lw, cyItem);
+                      ctx.stroke();
+                    }
+                    ctx.restore();
+                    rx += entry.width + itemGapX;
+                  });
+                });
+              }
+            }
+
+            var slug = (state.title || 'grafica').toLowerCase().replace(/[^a-z0-9áéíóúñü]+/gi, '-').replace(/^-+|-+$/g, '');
+            var a = document.createElement('a');
+            a.download = (slug || 'grafica') + '.png';
+            a.href = tempCanvas.toDataURL('image/png', 1.0);
+            a.click();
+            showToast('Imagen descargada como "' + a.download + '".');
+          };
+          img.src = base64Chart;
         }
         function copyCsv() {
           var txt = state.rows.length ? rowsToCsv(state.rows) : dom.csvInput.value;
@@ -1351,6 +1637,18 @@
           state.chartHeight = Math.max(300, Math.min(600, Number(nextHeight) || 400));
           syncChartHeightUI();
           if (chartInstance) {
+            var lm = getLegendMetrics();
+            var tm = getTitleMetrics();
+            var type = chartInstance.config.type;
+            var isCirc = type === 'pie' || type === 'doughnut';
+            var hScale = Math.max(0.85, Math.min(1.28, state.chartHeight / 400));
+            chartInstance.options.layout.padding.top = isCirc ? 10 : Math.round(34 * Math.min(1.22, hScale));
+            chartInstance.options.plugins.title.font.size = tm.fontSize;
+            chartInstance.options.plugins.title.padding.bottom = tm.bottomPad;
+            chartInstance.options.plugins.legend.labels.font.size = lm.fontSize;
+            chartInstance.options.plugins.legend.labels.padding = lm.padding;
+            chartInstance.options.plugins.legend.labels.boxWidth = lm.boxSize;
+            chartInstance.options.plugins.legend.labels.boxHeight = lm.boxSize;
             chartInstance.resize();
             chartInstance.update('none');
           }
